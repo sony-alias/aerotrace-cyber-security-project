@@ -1,0 +1,25 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editor
+.vscode/settings.json
+
+# Generated outputs
+*.tmp
+*.log
+out/
+
+# Sensitive files - do not commit
+.env
+*.key
+*.pem
+*.p12
+credentials.*
+secrets.*

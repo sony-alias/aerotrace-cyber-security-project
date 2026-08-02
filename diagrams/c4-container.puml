@@ -1,0 +1,71 @@
+@startuml c4-container
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+
+title C4 Level 2 - AeroTrace MRO Records Platform - Containers
+
+' ---------- People ----------
+Person(maintenancePersonnel, "Maintenance Personnel", "Technicians record work; licensed engineers certify release to service")
+Person(officeStaff, "Planning and Quality Staff", "Schedule work packages and compile audit evidence")
+Person_Ext(supplierUser, "Component Supplier", "Submits part certification data")
+Person_Ext(airlineUser, "Airline Customer Representative", "Views own-fleet status only")
+
+System_Boundary(aerotrace, "AeroTrace MRO Records Platform") {
+
+  Boundary(onprem, "Line Station and Hangar (on-premise)") {
+    Container(tabletApp, "Technician Tablet App", "Managed mobile app, embedded SQLite", "Records tasks and inspections offline; queues signed operations for sync")
+    Container(edgeNode, "Station Edge Sync Node", "Hardened Linux server", "Buffers tablet operations when the site link is down; forwards batches upstream")
+  }
+
+  Boundary(cloud, "Cloud Platform") {
+    Container(apiGateway, "API Gateway", "Managed gateway with WAF", "Single ingress point; enforces authentication, rate limits and schema validation")
+    Container(workshopApp, "Workshop Application", "Web application", "Work package management and audit evidence preparation")
+    Container(customerPortal, "Customer Status Portal", "Web application", "Read-only fleet status scoped to a single airline customer")
+    Container(supplierPortal, "Supplier Portal Service", "Web and API service", "Accepts structured part certification submissions from suppliers")
+    Container(syncService, "Sync and Reconciliation Service", "Microservice", "Applies queued operations, resolves conflicts, rejects illegal state transitions")
+    Container(recordsService, "Records Service", "Microservice", "Owns certification logic; applies and verifies release-to-service signatures")
+    Container(erpIntegration, "ERP Integration Service", "Scheduled worker", "Pushes curated work orders and release records to customer systems")
+    Container(auditPipeline, "Audit and Evidence Pipeline", "Append-only log service", "Hash-chains certification and security events")
+    ContainerDb(recordsDb, "Maintenance Records Database", "PostgreSQL cluster", "Work orders, part serials, life-limited component data, certification history")
+    ContainerDb(evidenceStore, "Compliance Evidence Store", "Object storage, write-once", "Immutable archive retained for DGCA audit obligations")
+  }
+}
+
+' ---------- External systems ----------
+System_Ext(idp, "Enterprise Identity Provider", "Authentication and identity claims")
+System_Ext(kms, "Key Management Service / HSM", "Custody of signing keys and certificate lifecycle")
+System_Ext(airlineErp, "Airline M&E / ERP Systems", "Customer systems of record")
+System_Ext(siem, "Security Monitoring Platform", "Log correlation and alerting")
+
+' ---------- On-premise flows ----------
+Rel(maintenancePersonnel, tabletApp, "Records and certifies work", "Touch UI, works offline")
+Rel(tabletApp, edgeNode, "Pushes queued operations", "mTLS over hangar wifi")
+Rel(edgeNode, apiGateway, "Forwards batched operations", "mTLS over site VPN")
+
+' ---------- Ingress ----------
+Rel(officeStaff, workshopApp, "Manages work packages", "HTTPS, SSO")
+Rel(supplierUser, apiGateway, "Submits certification data", "HTTPS, OAuth client credentials")
+Rel(airlineUser, apiGateway, "Requests fleet status", "HTTPS, SSO")
+
+' ---------- Internal flows ----------
+Rel(apiGateway, syncService, "Routes sync batches", "gRPC, mTLS")
+Rel(apiGateway, supplierPortal, "Routes supplier submissions", "HTTPS, mTLS")
+Rel(apiGateway, customerPortal, "Routes customer queries", "HTTPS, mTLS")
+Rel(workshopApp, recordsService, "Reads and updates records", "gRPC, mTLS")
+Rel(syncService, recordsService, "Applies validated operations", "gRPC, mTLS")
+Rel(supplierPortal, recordsService, "Submits accepted part records", "gRPC, mTLS")
+Rel(customerPortal, recordsService, "Queries tenant-scoped records", "gRPC, mTLS")
+Rel(recordsService, recordsDb, "Reads and writes", "TLS database connection")
+Rel(recordsService, auditPipeline, "Emits certification and access events", "Internal API")
+Rel(recordsService, erpIntegration, "Provides curated release records", "Internal API")
+Rel(auditPipeline, evidenceStore, "Writes immutable evidence", "Object storage API")
+
+' ---------- Egress ----------
+Rel(apiGateway, idp, "Validates tokens", "OIDC")
+Rel(recordsService, kms, "Signs and verifies records", "KMS API")
+Rel(erpIntegration, airlineErp, "Pushes work orders and releases", "mTLS, scheduled")
+Rel(auditPipeline, siem, "Forwards security events", "Syslog / API")
+
+SHOW_LEGEND()
+@enduml

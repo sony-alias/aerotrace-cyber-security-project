@@ -1,0 +1,42 @@
+@startuml c4-context
+!include <C4/C4_Context>
+
+title C4 Level 1 - AeroTrace MRO Records Platform - System Context
+
+' ---------- Internal people ----------
+Person(engineer, "Licensed Aircraft Maintenance Engineer", "Certifies release to service; personally accountable under DGCA CAR 145")
+Person(technician, "Maintenance Technician", "Records tasks and inspections; cannot certify")
+Person(planner, "Maintenance Planner", "Schedules work packages against customer requirements")
+Person(qualityStaff, "Quality and Compliance Staff", "Prepares audit evidence and investigates discrepancies")
+
+' ---------- External people ----------
+Person_Ext(supplierUser, "Component Supplier", "Submits part certification data")
+Person_Ext(airlineUser, "Airline Customer Representative", "Views status of own fleet only")
+Person_Ext(regulator, "DGCA Auditor", "Inspects retained airworthiness records")
+
+' ---------- System under evaluation ----------
+System(aerotrace, "AeroTrace MRO Records Platform", "Records maintenance tasks, part provenance and release-to-service certifications for multiple airline customers")
+
+' ---------- External systems ----------
+System_Ext(idp, "Enterprise Identity Provider", "Authentication and identity claims")
+System_Ext(kms, "Key Management Service / HSM", "Custody of signing keys and certificate lifecycle")
+System_Ext(airlineErp, "Airline M&E / ERP Systems", "Customer systems of record for fleet airworthiness")
+System_Ext(siem, "Security Monitoring Platform", "Log correlation, alerting and incident response")
+
+' ---------- Inbound relationships ----------
+Rel(technician, aerotrace, "Records tasks and inspection results", "HTTPS, offline-capable tablet")
+Rel(engineer, aerotrace, "Applies release-to-service certification", "HTTPS, signed on device")
+Rel(planner, aerotrace, "Plans and assigns work packages", "HTTPS")
+Rel(qualityStaff, aerotrace, "Reviews records and compiles evidence", "HTTPS")
+Rel(supplierUser, aerotrace, "Submits structured part certification data", "HTTPS, OAuth client credentials")
+Rel(airlineUser, aerotrace, "Views own-fleet maintenance status", "HTTPS, SSO")
+Rel(regulator, aerotrace, "Requests retained airworthiness evidence", "Scoped read-only export")
+
+' ---------- Outbound relationships ----------
+Rel(aerotrace, idp, "Authenticates users and validates tokens", "OIDC")
+Rel(aerotrace, kms, "Signs and verifies certification records", "KMS API")
+Rel(aerotrace, airlineErp, "Pushes curated work orders and release records", "mTLS, scheduled")
+Rel(aerotrace, siem, "Forwards audit and security events", "Syslog / API")
+
+SHOW_LEGEND()
+@enduml

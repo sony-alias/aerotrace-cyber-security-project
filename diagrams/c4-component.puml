@@ -1,0 +1,61 @@
+@startuml c4-component
+!include <C4/C4_Component>
+
+LAYOUT_TOP_DOWN()
+
+title C4 Level 3 - Records Service Components
+
+Container(syncService, "Sync and Reconciliation Service", "Microservice", "Submits validated operations from the field")
+Container(workshopApp, "Workshop Application", "Web application", "Internal staff interface")
+Container(supplierPortal, "Supplier Portal Service", "Web and API service", "Submits accepted part records")
+Container(customerPortal, "Customer Status Portal", "Web application", "Tenant-scoped read queries")
+
+Container_Boundary(recordsService, "Records Service") {
+  Component(requestHandler, "Request Handler", "gRPC endpoint", "Receives record operations and queries from internal callers")
+  Component(schemaValidator, "Schema Validator", "Validation module", "Enforces message structure, field ranges and permitted state transitions")
+  Component(signatureVerifier, "Signature Verifier", "Crypto module", "Verifies engineer signatures and device identity on incoming certifications")
+  Component(replayGuard, "Replay Guard", "Stateful validation", "Rejects duplicate or stale operations using server-side sequence and clock authority")
+  Component(authzEngine, "Authorization Engine", "ABAC policy module", "Evaluates licence category, customer assignment, station and expiry before permitting an action")
+  Component(certificationManager, "Certification Manager", "Domain logic", "Applies release-to-service certification and seals the record")
+  Component(provenanceManager, "Provenance Manager", "Domain logic", "Maintains part serial history, life-limit counters and status transitions")
+  Component(signingClient, "Signing Client", "KMS client", "Requests signatures and verification from the key management service")
+  Component(repository, "Records Repository", "Data access layer", "Sole path to the maintenance records database")
+  Component(auditEmitter, "Audit Emitter", "Logging component", "Emits certification, authorization and verification events")
+}
+
+ContainerDb(recordsDb, "Maintenance Records Database", "PostgreSQL cluster", "Work orders, part serials, certification history")
+Container(auditPipeline, "Audit and Evidence Pipeline", "Append-only log service", "Hash-chained evidence store")
+System_Ext(kms, "Key Management Service / HSM", "Signing key custody")
+
+' ---------- Inbound ----------
+Rel(syncService, requestHandler, "Submits field operations", "gRPC, mTLS")
+Rel(workshopApp, requestHandler, "Reads and updates records", "gRPC, mTLS")
+Rel(supplierPortal, requestHandler, "Submits part certification records", "gRPC, mTLS")
+Rel(customerPortal, requestHandler, "Queries tenant-scoped records", "gRPC, mTLS")
+
+' ---------- Validation chain ----------
+Rel(requestHandler, schemaValidator, "Passes operation")
+Rel(schemaValidator, signatureVerifier, "Structurally valid operation")
+Rel(signatureVerifier, replayGuard, "Signature verified")
+Rel(replayGuard, authzEngine, "Fresh operation")
+Rel(authzEngine, certificationManager, "Authorized certification")
+Rel(authzEngine, provenanceManager, "Authorized part record change")
+
+' ---------- Domain to persistence ----------
+Rel(certificationManager, signingClient, "Requests record seal")
+Rel(provenanceManager, repository, "Updates part history and life counters")
+Rel(certificationManager, repository, "Writes sealed certification")
+Rel(repository, recordsDb, "Reads and writes", "TLS database connection")
+
+' ---------- Crypto and audit ----------
+Rel(signingClient, kms, "Signs and verifies", "KMS API")
+Rel(signatureVerifier, signingClient, "Requests verification key material")
+Rel(requestHandler, auditEmitter, "Logs request metadata")
+Rel(signatureVerifier, auditEmitter, "Logs verification failures")
+Rel(authzEngine, auditEmitter, "Logs authorization decisions")
+Rel(certificationManager, auditEmitter, "Logs certification events")
+Rel(provenanceManager, auditEmitter, "Logs life-limit and status changes")
+Rel(auditEmitter, auditPipeline, "Emits audit events", "Internal API")
+
+SHOW_LEGEND()
+@enduml
