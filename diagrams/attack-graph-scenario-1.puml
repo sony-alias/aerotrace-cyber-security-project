@@ -1,0 +1,65 @@
+@startuml attack-graph-scenario-1
+!pragma layout smetana
+
+title Attack Graph - Scenario 1: Supplier Submission Compromise and Provenance Laundering
+caption MITRE ATT&CK-aligned chain: Reconnaissance -> Initial Access -> Execution -> Defense Evasion -> Persistence -> Impact
+
+skinparam activity {
+  BackgroundColor #FFFFFF
+  BorderColor #37474F
+  DiamondBackgroundColor #ECEFF1
+}
+skinparam noteBackgroundColor #FFF8E1
+skinparam noteBorderColor #F57F17
+
+start
+
+:Reconnaissance
+Study submission schema and accepted certificate reference formats using a legitimate supplier session (T1598, T1595);
+
+note right
+  Target: Supplier Portal Service
+  Weakness: verbose validation errors disclose accepted schema shape
+end note
+
+:Initial Access
+Authenticate to supplier portal with stolen / insider-supplied credentials (T1078);
+
+note right
+  Target: API Gateway -> Supplier Portal Service
+  Weakness: session-only auth, no second factor, no org-bound key
+end note
+
+:Execution
+Submit certification record: genuine serial + certificate reference bound to a different physical part (T1195.001);
+
+note right
+  Target: Supplier Portal -> Provenance Manager
+  Weakness: no cryptographic binding of record to supplier; no reconciliation to issuing authority
+end note
+
+:Defense Evasion
+Keep submission volume, part values and cadence within the supplier's established norms (T1036);
+
+note right
+  No per-supplier behavioural baseline; validation is per-message
+end note
+
+:Persistence
+Repeat submissions over weeks, establishing falsified serials as accepted history (T1133 / valid accounts);
+
+note right
+  Provenance stored as mutable rows; no append-only hash chain
+end note
+
+:Impact
+Component is fitted; life counters compute from falsified baseline; release to service certified against the record (T1485 -> T0830);
+
+note right
+  Downstream logic trusts upstream data with no integrity assertion
+  Detection unlikely from platform - physical inspection, in-service failure, or external investigation
+end note
+
+stop
+
+@enduml
