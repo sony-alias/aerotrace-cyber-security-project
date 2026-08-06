@@ -1,0 +1,64 @@
+@startuml attack-graph-scenario-2
+!pragma layout smetana
+
+title Attack Graph - Scenario 2: Edge Node Compromise and Forged Certification
+caption MITRE ATT&CK-aligned chain: Initial Access -> Credential Access -> Defense Evasion -> Execution -> Persistence -> Impact
+
+skinparam activity {
+  BackgroundColor #FFFFFF
+  BorderColor #37474F
+  DiamondBackgroundColor #ECEFF1
+}
+skinparam noteBackgroundColor #E8F5E9
+skinparam noteBorderColor #2E7D32
+
+start
+
+:Initial Access
+Physical or network access to the station edge sync node, or to an unattended tablet in a crew room (T1200 / physical);
+
+note right
+  Target: Station Edge Sync Node / Technician Tablet App
+  Weakness: shared airport facilities outside org control; devices unattended
+end note
+
+:Credential Access
+Extract device certificate and service credentials that authenticate the node to the cloud gateway (T1552);
+
+note right
+  Weakness: long-lived credentials stored in software, not a hardware security element
+end note
+
+:Defense Evasion
+Manipulate local clock and sequence values so injected operations appear within a legitimate work window (T1078 / T1564);
+
+note right
+  Offline operation forces acceptance of device-supplied timestamps;
+  sequence continuity is not independently verified
+end note
+
+:Execution
+Inject or modify queued operations, adding a release-to-service certification attributed to a licensed engineer (T1195.001);
+
+note right
+  Target: Sync Service -> Certification Manager
+  Weakness: certification is a status flag + username; nothing binds the assertion to the engineer
+end note
+
+:Persistence
+Retain the extracted device credential, valid across reboots and staff changes (T1078.001);
+
+note right
+  No credential rotation on personnel change; no binding to authorised operator
+end note
+
+:Impact
+Falsified certification reaches records service, passes validation, is written to the permanent record and pushed to the customer's ERP (T1485);
+
+note right
+  Validation chain has no step that distinguishes authentic from fabricated certification
+end note
+
+stop
+
+@enduml
