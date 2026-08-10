@@ -26,14 +26,19 @@ technician tablets synchronising to a cloud platform.
 ## Repository Structure
 
 ```text
-report/         Final report source and PDF
-diagrams/       PlantUML source files
-  rendered/     Exported diagram images
-risk/           CVSS tables and risk register
-templates/      Working templates
-scripts/        Structure and grading helper scripts
-presentation/   Viva presentation outline
-evidence/       Assumptions and supporting notes
+README.md
+report/
+  final-report.md      Master report (all sections B.1–B.5)
+  final-report.pdf     (generate from markdown)
+  figures/             Rendered diagrams embedded in the report
+diagrams/              PlantUML source files
+  rendered/            Exported diagram images
+risk/                  CVSS tables, risk register, gap analysis
+templates/             Working templates
+scripts/               Grading helper + render scripts
+presentation/          Viva presentation outline
+evidence/              Assumptions and supporting notes
+prototype/             Runnable simulation of the platform and attack scenarios
 ```
 
 ## How to Render Diagrams
@@ -43,15 +48,53 @@ and Graphviz, install the PlantUML extension for VS Code, then preview any `.pum
 file in `diagrams/` with `Alt+D`. Exported images are committed to `diagrams/rendered/`
 so diagrams can be viewed without a local PlantUML installation.
 
+If Java is available but Graphviz is not (e.g. no Homebrew), run the helper script
+which uses a bundled PlantUML jar and a conda-forge Graphviz build:
+
+```bash
+./scripts/render-diagrams.sh
+```
+
+## Automated Grading Checks
+
+The assignment handbook's grading helper scripts are included:
+
+```bash
+python3 scripts/check_structure.py      # required files present (10/10)
+python3 scripts/grade_report.py         # required topics present in report
+python3 scripts/check_plantuml_files.py # at least 5 valid .puml diagrams
+```
+
+## Run the Prototype
+
+The prototype simulates the B.3 Task 2 threat scenarios (supplier provenance
+laundering and edge-node forged certification) against the current and proposed
+designs.
+
+```bash
+cd prototype
+python3 main.py          # demo of both attack scenarios
+python3 -m unittest tests.py   # integrity and validation-chain tests
+```
+
+Expected demo result:
+
+```
+Result: current design blocks 0/2 scenarios; proposed design blocks 2/2
+```
+
 ## Submission Checklist
 
-- [ ] Final report PDF
-- [ ] Markdown report source
+- [ ] Final report PDF (generate from `report/final-report.md`)
+- [x] Markdown report source (`report/final-report.md`)
 - [x] C4 context diagram
 - [x] C4 container diagram
 - [x] C4 component diagram
-- [ ] Two attack graphs
-- [ ] CVSS analysis
-- [ ] Risk register
-- [ ] Viva presentation outline
-- [ ] Reflection
+- [x] Two attack graphs (diagram + table)
+- [x] Defense-in-depth design (Task 3, four layers + traceability)
+- [x] CVSS analysis (top two vulnerabilities scored and justified)
+- [x] Gap analysis (B.4)
+- [x] Risk register (markdown + CSV)
+- [x] Viva presentation outline
+- [x] Reflection / enterprise constraints (B.5)
+- [x] Working prototype
