@@ -1,18 +1,18 @@
-from __future__ import annotations
-
 from datetime import datetime, timezone
 
 
 class AuditEmitter:
-    def __init__(self) -> None:
-        self.events: list[str] = []
+    # an append-only list of human-readable events. the demo prints the tail
+    # of this after each scenario so failures and accepts are visible enough.
+    def __init__(self):
+        self.events = []
 
-    def emit(self, message: str) -> None:
+    def emit(self, message):
         stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        self.events.append(f"[{stamp}] {message}")
+        self.events.append("[%s] %s" % (stamp, message))
 
-    def snapshot(self) -> list[str]:
+    def snapshot(self):
         return list(self.events)
 
-    def tail(self, limit: int = 8) -> list[str]:
+    def tail(self, limit=8):
         return self.events[-limit:]

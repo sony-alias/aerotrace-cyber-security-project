@@ -1,6 +1,4 @@
-from __future__ import annotations
-
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from .crypto import Keyring
@@ -11,6 +9,9 @@ MAX_CLOCK_SKEW_SECONDS = 300
 
 @dataclass
 class DesignProfile:
+    # switches between the current design (session auth, mutable rows, no proof
+    # of authorship) and the proposed one (identity-bound signing, hash-chained
+    # provenance, server clock, ABAC, reconciliation).
     name: str = "current"
     require_supplier_signature: bool = False
     require_engineer_signature: bool = False
@@ -21,34 +22,37 @@ class DesignProfile:
     abac: bool = False
     hash_chained_provenance: bool = False
     quarantine_unverified: bool = False
+    monitor_only: bool = False
 
 
 class SchemaValidator:
-    def validate(self, op: Operation) -> str | None:
+    # structural checks only. keeps malformed traffic out of the crypto stages,
+    # which is why it runs first in the chain.
+    def validate(self, op):
         payload = op.payload
         if op.type == "submit_certification":
             for field in ("part_number", "serial", "certificate_ref", "cycle_count", "supplier"):
                 if not payload.get(field):
-                    return f"missing field '{field}'"
+                    return "missing field '%s'" % field
             if not isinstance(payload.get("cycle_count"), int) or payload["cycle_count"] < 0:
                 return "invalid cycle_count"
             return None
         if op.type == "release_to_service":
             for field in ("work_order", "engineer", "station"):
                 if not payload.get(field):
-                    return f"missing field '{field}'"
+                    return "missing field '%s'" % field
             return None
         if op.type in ("record_task", "close_work_order"):
             return None
-        return f"unknown operation type '{op.type}'"
+        return "unknown operation type '%s'" % op.type
 
 
 class SignatureVerifier:
-    def __init__(self, keyring: Keyring, profile: DesignProfile) -> None:
+    def __init__(self, keyring, profile):
         self.keyring = keyring
         self.profile = profile
 
-    def verify(self, op: Operation, actor: Actor) -> str | None:
+    def verify(self, op, actor):
         required = None
         if op.type == "submit_certification":
             required = self.profile.require_supplier_signature
@@ -61,21 +65,23 @@ class SignatureVerifier:
             return None
 
         if op.signature is None:
-            return f"signature required for {op.type} by {actor.identity}"
+            return "signature required for %s by %s" % (op.type, actor.identity)
 
         signer = self._signer_for(op, actor)
         if signer is None:
             return "no identity bound to this operation"
 
+        # the signature must come from the identity the payload claims, not just
+        # anyone holding a valid key. this is the check that blocks scenario 2.
         if signer != actor.identity:
-            return f"signature presented by {op.actor} but payload identity is {signer}"
+            return "signature presented by %s but payload identity is %s" % (op.actor, signer)
 
         if not self.keyring.verify(signer, op.payload, op.signature):
-            return f"signature verification failed for {signer}"
+            return "signature verification failed for %s" % signer
 
         return None
 
-    def _signer_for(self, op: Operation, actor: Actor) -> str | None:
+    def _signer_for(self, op, actor):
         if op.type == "submit_certification":
             supplier = op.payload.get("supplier")
             return supplier if supplier else actor.identity
@@ -85,35 +91,35 @@ class SignatureVerifier:
 
 
 class ReplayGuard:
-    def __init__(self, profile: DesignProfile) -> None:
+    def __init__(self, profile):
         self.profile = profile
-        self.last_sequence: dict[str, int] = {}
-        self.seen: set[str] = set()
+        self.last_sequence = {}
+        self.seen = set()
 
-    def check(self, op: Operation) -> str | None:
+    def check(self, op):
         if op.op_id in self.seen:
-            return f"duplicate operation {op.op_id}"
+            return "duplicate operation %s" % op.op_id
         self.seen.add(op.op_id)
 
         if self.profile.monotonic_sequence:
             source = op.device_id or op.actor
             prev = self.last_sequence.get(source, 0)
             if op.sequence <= prev:
-                return f"non-monotonic sequence for {source} (got {op.sequence}, expected > {prev})"
+                return "non-monotonic sequence for %s (got %s, expected > %s)" % (source, op.sequence, prev)
             self.last_sequence[source] = op.sequence
 
         if self.profile.server_clock_authority:
             skew = abs((now_utc() - op.timestamp).total_seconds())
             if skew > MAX_CLOCK_SKEW_SECONDS:
-                return f"operation timestamp outside skew window ({int(skew)}s)"
+                return "operation timestamp outside skew window (%ss)" % int(skew)
         return None
 
 
 class AuthzEngine:
-    def __init__(self, profile: DesignProfile) -> None:
+    def __init__(self, profile):
         self.profile = profile
 
-    def authorize(self, op: Operation, actor: Actor) -> str | None:
+    def authorize(self, op, actor):
         if op.type == "submit_certification":
             if actor.role != "supplier":
                 return "only suppliers may submit certification records"
@@ -130,7 +136,7 @@ class AuthzEngine:
         if op.type == "release_to_service":
             eng = op.payload.get("engineer")
             if actor.identity != eng:
-                return f"operation claims engineer '{eng}' but session is {actor.identity}"
+                return "operation claims engineer '%s' but session is %s" % (eng, actor.identity)
             if not actor.licence_valid:
                 return "licence is not currently valid"
             if actor.licence_category != op.payload.get("licence_category"):
@@ -144,18 +150,20 @@ class AuthzEngine:
 
 
 class ReconciliationCheck:
-    def __init__(self, profile: DesignProfile) -> None:
+    # knows the set of genuine certificate references and serials, so it can
+    # catch a valid-looking submission that does not correspond to reality.
+    def __init__(self, profile):
         self.profile = profile
-        self.known_certificates: dict[str, str] = {}
-        self.known_serials: set[str] = set()
+        self.known_certificates = {}
+        self.known_serials = set()
 
-    def register_truth(self, certificate_ref: str, part_number: str) -> None:
+    def register_truth(self, certificate_ref, part_number):
         self.known_certificates[certificate_ref] = part_number
 
-    def register_serial(self, serial: str) -> None:
+    def register_serial(self, serial):
         self.known_serials.add(serial)
 
-    def check(self, op: Operation) -> str | None:
+    def check(self, op):
         if op.type != "submit_certification":
             return None
         if not self.profile.reconcile_certificate_references:
@@ -168,13 +176,13 @@ class ReconciliationCheck:
 
         if certificate_ref not in self.known_certificates:
             if self.profile.quarantine_unverified:
-                return f"certificate ref {certificate_ref} unknown to issuing source; quarantined"
+                return "certificate ref %s unknown to issuing source; quarantined" % certificate_ref
             return None
 
         if self.known_certificates[certificate_ref] != part_number:
-            return f"certificate ref {certificate_ref} belongs to a different part number"
+            return "certificate ref %s belongs to a different part number" % certificate_ref
 
         if serial in self.known_serials:
-            return f"serial {serial} already recorded against another physical component"
+            return "serial %s already recorded against another physical component" % serial
 
         return None

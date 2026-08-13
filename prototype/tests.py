@@ -1,6 +1,7 @@
 import unittest
 
 from aerotrace.crypto import HashChain, Keyring
+from aerotrace.defense import control_counts, traceability_rows
 from aerotrace.deployment import (
     build_platform,
     issue_identities,
@@ -8,8 +9,8 @@ from aerotrace.deployment import (
     make_supplier,
     operation,
     stale_operation,
-    tamper,
 )
+from aerotrace.scenarios import run_rollout
 from aerotrace.validation import DesignProfile
 
 SUPPLIER = "supplier:test"
@@ -75,6 +76,19 @@ class TestScenario1(unittest.TestCase):
         self.assertFalse(result.accepted)
         self.assertIn("signature", result.reason)
 
+    def test_legitimate_signing_is_still_accepted(self):
+        keyring = Keyring()
+        issue_identities(keyring, SUPPLIER, ENGINEER, DEVICE)
+        records, portal, _ = build_platform(
+            DesignProfile(name="proposed", require_supplier_signature=True), keyring
+        )
+        legit = operation(
+            "w", "submit_certification",
+            {"part_number": "P", "serial": "S-OK", "certificate_ref": "C", "cycle_count": 100, "supplier": SUPPLIER},
+            SUPPLIER, keyring,
+        )
+        self.assertTrue(portal.submit(legit, make_supplier(SUPPLIER, "TEST")).accepted)
+
 
 class TestScenario2(unittest.TestCase):
     def test_current_accepts_forged_release(self):
@@ -113,6 +127,40 @@ class TestScenario2(unittest.TestCase):
         )
         result = sync.apply_batch([(forged, make_engineer(ENGINEER, "T", "DEL", "A"))])[0]
         self.assertFalse(result.accepted)
+
+
+class TestRollout(unittest.TestCase):
+    def test_monitor_mode_accepts_but_logs_the_rejection(self):
+        steps = {mode: (res, audit) for mode, res, audit in run_rollout()}
+        res, audit = steps["monitor"]
+        self.assertTrue(res.accepted)
+        self.assertTrue(any("monitor only" in e for e in audit))
+
+    def test_enforce_mode_rejects_the_same_submission(self):
+        steps = {mode: (res, audit) for mode, res, audit in run_rollout()}
+        res, audit = steps["enforce"]
+        self.assertFalse(res.accepted)
+        self.assertIn("signature", res.reason)
+
+
+class TestDefense(unittest.TestCase):
+    def test_every_layer_has_five_controls(self):
+        self.assertEqual(control_counts(), {1: 5, 2: 5, 3: 5, 4: 5})
+
+    def test_traceability_covers_every_stage(self):
+        rows = traceability_rows()
+        self.assertEqual(len(rows), 12)
+        stages = {stage for _, stage, _, _, _, _ in rows}
+        for expected in (
+            "reconnaissance",
+            "initial access",
+            "credential access",
+            "execution",
+            "defense evasion",
+            "persistence",
+            "impact",
+        ):
+            self.assertIn(expected, stages)
 
 
 if __name__ == "__main__":
