@@ -18,3 +18,5 @@ controls are generalised.
 | 5 | All signing keys are held in a KMS-backed HSM and are non-exportable | The proposed remediation (engineer-bound signatures) is technically credible |
 | 6 | Roles are coarse; ABAC is required for certification decisions | Licence category, validity, station and customer assignment are evaluated together |
 
+
+
