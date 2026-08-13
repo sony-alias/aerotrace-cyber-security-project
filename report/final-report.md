@@ -11,19 +11,9 @@
 | Student ID | 2024ab12522 |
 | Student 2 | Athira S L |
 | Student ID | 2024ab12530 |
-| Professional experience | Industry practitioners (WILP programme) |
-| Current role | Enterprise technology / engineering roles |
-| Industry domain | Aviation maintenance (MRO) — simulated |
 | System selected | AeroTrace — maintenance records platform for an independent MRO organisation |
-| System type | **Simulated** |
 | Confidentiality statement | This report does not disclose proprietary or sensitive organizational information. It uses a realistic simulated enterprise architecture inspired by the airline and aerospace industry. All component names, data flows, risks and controls are generalised for academic purposes. |
 
-## Confidentiality Statement
-
-This submission uses a realistic simulated enterprise architecture inspired by the
-airline and aerospace industry. No proprietary organisational information is used.
-All component names, data flows, risks and controls are generalised for academic
-purposes.
 
 ## Executive Summary
 
@@ -398,12 +388,18 @@ physically accessible edge device.
 **Entry point.** The supplier portal — an internet-facing path accepting data from
 organisations AeroTrace does not control.
 
-**Threat actor.** A financially motivated external actor operating through a
-compromised or complicit component supplier account. Capabilities are ordinary:
-credential stuffing against a supplier's portal login, a phished password, or
-collusion with an insider at a small supplier with weak internal controls. No
-zero-day exploitation or specialised tooling is required — the attack works
-entirely within the platform's intended interface.
+**Threat actor.** A financially motivated component supplier acting in bad faith,
+submitting through its own legitimate portal credentials. The commercial incentive
+is the price difference between certified and uncertified components: an actor who
+can make cheap, expired or condemned parts appear airworthy on the record realises
+that margin on every shipment. A secondary variant is an external attacker
+operating through a compromised supplier account — obtained by credential
+stuffing, a phished password, or collusion with an insider at a small supplier
+with weak internal controls — though such an actor can falsify records without
+being able to ship parts, so the motive shifts from fraud to sabotage or
+extortion. In both variants, capabilities are ordinary: no zero-day exploitation
+or specialised tooling is required, because the attack works entirely within the
+platform's intended interface.
 
 **Objective.** Introduce unapproved, time-expired or previously scrapped components
 into the airworthy parts pool with provenance records that withstand routine
@@ -430,22 +426,30 @@ movement is itself the point of the scenario.
 | Stage | Attacker action | Target component | Weakness exploited | Evidence / logs | Detection control | Mitigation |
 |---|---|---|---|---|---|---|
 | **Reconnaissance** | Study submission schema, accepted certificate reference formats and validation error responses using a legitimate supplier session | Supplier Portal Service | Verbose validation errors disclose accepted field formats and reveal which checks exist | Portal access logs showing repeated malformed submissions from one supplier | None in current design — activity is indistinguishable from a supplier learning the interface | Normalise error responses; rate-limit validation failures per supplier account |
-| **Initial access** | Authenticate to the supplier portal using stolen credentials | API Gateway → Supplier Portal Service | Supplier authentication relies on a shared account credential with no second factor and no binding to a submitting organisation's key | Authentication logs; source address inconsistent with the supplier's usual origin | Impossible-travel and new-device alerts, if configured | Mandatory MFA for supplier accounts; per-organisation signing credential required alongside session authentication |
+| **Initial access** | Authenticate to the supplier portal using the supplier's own legitimate credentials | API Gateway → Supplier Portal Service | Supplier authentication relies on a shared account credential with no binding to a submitting organisation's signing key; a correctly authenticated party is trusted unconditionally | Authentication logs indistinguishable from routine access | **None in current design** — the actor is who they claim to be | Per-organisation signing credential required alongside session authentication, making submissions non-repudiable; MFA and impossible-travel alerting as secondary controls against the account-compromise variant |
 | **Execution** | Submit a certification record whose serial number and airworthiness certificate reference belong to a genuine component, attached to a different physical part | Supplier Portal Service → Records Service (Provenance Manager) | Submissions are accepted on session authentication alone; no cryptographic binding of the record to the supplier, and no reconciliation against the certificate's issuing source | Submission record in the records database | None in current design — a well-formed submission from an authenticated supplier is byte-for-byte indistinguishable from a legitimate one | Supplier-signed submissions; quarantine pending reconciliation against issuing authority or manufacturer data |
 | **Defense evasion** | Keep submission volume, part values and cadence within the supplier's established norms | Supplier Portal Service | No behavioural baseline exists per supplier; validation is per-message rather than per-pattern | Aggregate submission history, unqueried | None in current design | Per-supplier behavioural baselining; anomaly alerting on distribution shifts rather than individual records |
 | **Persistence** | Repeat across multiple submissions over several weeks, establishing falsified serials as accepted history | Maintenance Records Database | Provenance stored as mutable rows; earlier records can be referenced and built upon without integrity verification | Database rows with no verification chain | None in current design | Append-only hash-chained provenance history; periodic chain verification job |
 | **Impact** | Component is fitted; life counters compute from falsified baseline; no inspection scheduled; release to service certified against the record | Provenance Manager → Certification Manager | Downstream logic trusts upstream data unconditionally — no integrity assertion travels with the record | Maintenance recommendation and release record | Physical inspection, in-service failure, or external supply-chain investigation | Integrity metadata carried through to certification; engineer prompted where provenance lacks verified signature |
 
-**Detection opportunities.** Supplier authentication anomalies (new device,
-impossible travel, credential-stuffing patterns at the gateway); reconciliation
-mismatches between submitted certificate references and issuing-authority records;
-statistical outliers in per-supplier submission behaviour; and cross-referencing
-duplicate serial numbers appearing against different physical components.
+**Detection opportunities.** Reconciliation mismatches between submitted
+certificate references and issuing-authority or manufacturer records; duplicate
+serial numbers appearing against different physical components; statistical
+outliers in per-supplier submission behaviour, such as shifts in the distribution
+of reported cycle counts or an unusual concentration of high-value part numbers;
+and physical inspection findings that contradict the recorded provenance. Supplier
+authentication anomalies — new device, impossible travel, credential-stuffing
+patterns at the gateway — detect only the compromised-account variant; they offer
+nothing against a supplier acting in bad faith through its own credentials.
 
 **Existing weaknesses.**
 
-1. Supplier submissions authenticated by session only, with no cryptographic
-   binding to the submitting organisation.
+1. Submissions are accepted on the strength of authentication alone. The platform
+   performs no verification that a submitted record corresponds to a real
+   component or a genuine certificate, so a correctly authenticated party is
+   trusted unconditionally. Submissions carry no cryptographic binding to the
+   submitting organisation, so a supplier can later repudiate a falsified record
+   by claiming account compromise
 2. No reconciliation of submitted certificate references against any external
    source of truth.
 3. Part provenance stored as mutable database rows rather than append-only signed
@@ -455,10 +459,11 @@ duplicate serial numbers appearing against different physical components.
 6. No integrity metadata propagated from provenance record to downstream
    certification decision.
 
-The defining characteristic of this scenario is that **four of six stages have no
+The defining characteristic of this scenario is that **five of six stages have no
 detection control** in the current design. The attack is not evaded — it is
 invisible, because the platform cannot distinguish a true assertion from a false
-one made through the correct interface.
+one made through the correct interface, and the party making the assertion is
+legitimately authorised to use that interface.
 
 ### Threat Scenario 2 — Edge node compromise and forged certification
 
@@ -596,7 +601,7 @@ scenarios in Task 2.
 | Threat scenario | Attack stage | Proposed control | Layer | Prevent / Detect / Respond | Residual risk |
 |---|---|---|---|---|---|
 | Scenario 1 — supplier | Reconnaissance | Normalised errors; rate-limited validation failures | Network/Application | Prevent | Low |
-| Scenario 1 — supplier | Initial access | MFA + per-organisation signing credential | Network/Application | Prevent | Medium |
+| Scenario 1 — supplier | Initial access | Per-organisation signing credential (non-repudiation); MFA against the compromised-account variant | Network/Application | Detect/Respond | High |
 | Scenario 1 — supplier | Execution | Supplier-signed submissions; reconciliation quarantine | Data | Prevent/Detect | Low |
 | Scenario 1 — supplier | Defense evasion | Per-supplier behavioural baselining | Operational | Detect | Medium |
 | Scenario 1 — supplier | Persistence | Append-only hash-chained provenance | Data | Prevent/Detect | Low |
