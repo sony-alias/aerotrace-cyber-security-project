@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
 
 
-def now_utc() -> datetime:
+def now_utc():
     return datetime.now(timezone.utc)
 
 
@@ -13,11 +10,11 @@ def now_utc() -> datetime:
 class Actor:
     identity: str
     role: str
-    licence_category: str | None = None
+    licence_category: str = None
     licence_valid: bool = True
-    assigned_station: str | None = None
-    assigned_customer: str | None = None
-    org: str | None = None
+    assigned_station: str = None
+    assigned_customer: str = None
+    org: str = None
 
 
 @dataclass
@@ -26,8 +23,8 @@ class Operation:
     actor: str
     type: str
     payload: dict
-    signature: str | None = None
-    device_id: str | None = None
+    signature: str = None
+    device_id: str = None
     timestamp: datetime = field(default_factory=now_utc)
     sequence: int = 0
 
@@ -36,7 +33,7 @@ class Operation:
 class CertificationResult:
     accepted: bool
     reason: str
-    chain_verified: bool | None = None
+    chain_verified: bool = None
 
 
 @dataclass
@@ -46,13 +43,4 @@ class AttackOutcome:
     attack_stage: str
     succeeded: bool
     detail: str
-    audit_events: list[str] = field(default_factory=list)
-
-
-def describe(operation: Operation) -> dict[str, Any]:
-    return {
-        "op_id": operation.op_id,
-        "actor": operation.actor,
-        "type": operation.type,
-        "payload": operation.payload,
-    }
+    audit_events: list = field(default_factory=list)
